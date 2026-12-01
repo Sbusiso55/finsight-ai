@@ -2,7 +2,6 @@ package com.finsight.controller;
 
 // Endpoints for signup and login
 
-
 import com.finsight.dto.AuthResponse;
 import com.finsight.dto.LoginRequest;
 import com.finsight.dto.SignupRequest;
@@ -24,7 +23,7 @@ public class AuthController {
     }
 
     @PostMapping("/signup")
-    public ResponseEntity<String> signup(
+    public ResponseEntity<AuthResponse> signup(
             @RequestBody SignupRequest request) {
 
         User user = authService.signup(
@@ -34,9 +33,13 @@ public class AuthController {
                 request.getPassword()
         );
 
+        // Log the new user in immediately, so the frontend can offer passkey
+        // setup right after signup without asking them to log in again.
+        String token = authService.login(request.getEmail(), request.getPassword());
+
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body("Account created successfully for " + user.getEmail());
+                .body(new AuthResponse(token));
     }
 
     @PostMapping("/login")

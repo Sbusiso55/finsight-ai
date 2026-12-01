@@ -1,7 +1,7 @@
-
 package com.finsight.config;
 
 // Defines which endpoints are public vs protected and registers the JWT filter
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -49,13 +49,21 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/auth/**",
+                                "/auth/signup",
+                                "/auth/login",
+                                // Only the passkey LOGIN steps are public: nobody is signed in yet
+                                // when they use a passkey instead of a password.
+                                "/auth/passkey/login/start",
+                                "/auth/passkey/login/finish",
                                 "/error",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",
                                 "/v3/api-docs/**",
                                 "/api/ai/health"
                         ).permitAll()
+                        // Everything else, including /auth/passkey/register/* (adding a new
+                        // device in Settings) and /auth/passkey (listing/removing a device),
+                        // requires a logged-in user, same as the rest of the app.
                         .anyRequest().authenticated())
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)

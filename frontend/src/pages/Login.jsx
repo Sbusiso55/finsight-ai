@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
 import Logo from '../components/Logo';
 import Reveal from '../components/Reveal';
+import { passkeysSupported, loginWithPasskey } from '../api/passkeys';
 import './Signup.css';
 
 const Login = () => {
@@ -10,7 +11,9 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
   const navigate = useNavigate();
+  const supportsPasskeys = passkeysSupported();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -32,6 +35,32 @@ const Login = () => {
       else setError(err.response.data?.message || 'Something went wrong. Please try again.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handlePasskeyLogin = async () => {
+    if (!email.trim()) {
+      setError('Enter your email first, then use fingerprint / face sign-in.');
+      return;
+    }
+    setError('');
+    setPasskeyLoading(true);
+    try {
+      const token = await loginWithPasskey(email.trim());
+      if (!token) {
+        setError('Sign-in succeeded but no token was returned.');
+        return;
+      }
+      localStorage.setItem('token', token);
+      navigate('/dashboard');
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        setError('Sign-in was cancelled.');
+      } else {
+        setError(err.response?.data?.message || 'Could not sign in with fingerprint / face. Try your password instead.');
+      }
+    } finally {
+      setPasskeyLoading(false);
     }
   };
 
@@ -62,10 +91,24 @@ const Login = () => {
 
           {error && <p className="auth-error">{error}</p>}
 
-          <button type="submit" className="auth-submit-btn" disabled={loading}>
+          <button type="submit" className="auth-submit-btn" disabled={loading || passkeyLoading}>
             {loading ? 'Signing In...' : 'Sign In'}
           </button>
         </form>
+
+        {supportsPasskeys && (
+          <>
+            <div className="auth-divider"><span>or</span></div>
+            <button
+              type="button"
+              className="auth-passkey-btn"
+              onClick={handlePasskeyLogin}
+              disabled={loading || passkeyLoading}
+            >
+              {passkeyLoading ? 'Follow the prompt on your device...' : 'Sign in with fingerprint / face'}
+            </button>
+          </>
+        )}
 
         <div className="auth-footer-text">
           Don't have an account? <Link to="/signup">Create Account</Link>

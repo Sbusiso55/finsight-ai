@@ -436,3 +436,56 @@ button[type="submit"]:hover {
     gap: 16px;
   }
 }
+/* --- Simplified Landing scenes: CSS-only motion, no 3D/WebGL --- */
+/* These rules replace the old GSAP+Lenis scroll-tied animation and the 3D canvas.
+   Each .cine-step is a full-height section; .cine-copy fades/slides in when the
+   section becomes the one in view (the "is-visible" class is toggled by
+   IntersectionObserver in LandingPage.jsx), and settles back out otherwise. */
+
+.cine-track.static {
+  /* No 3D canvas anymore, so no background layer is needed behind the steps. */
+  background: var(--cs-bg, #0B0B0C);
+}
+
+.cine-track .cine-canvas {
+  display: none;
+}
+
+.cine-step {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  padding: 0 8vw;
+}
+
+.cine-step.center {
+  justify-content: center;
+  text-align: center;
+}
+
+.cine-step.left {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.cine-step .cine-copy {
+  opacity: 0;
+  transform: translateY(36px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+  max-width: 620px;
+}
+
+.cine-step.is-visible .cine-copy {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.cine-step.center .cine-copy {
+  max-width: 720px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cine-step .cine-copy {
+    transition: none;
+  }
+}

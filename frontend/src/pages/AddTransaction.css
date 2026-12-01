@@ -150,7 +150,14 @@ body.light .add-trans-field select,
   cursor: pointer;
 }
 
-.add-trans-check input { width: 18px; height: 18px; accent-color: var(--a-accent); }
+/* Kayise's feedback: the seasonal-business checkbox felt oversized. Shrunk to a normal control size. */
+.add-trans-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--a-accent);
+  flex-shrink: 0;
+}
 
 .add-trans-error {
   color: var(--a-danger);
