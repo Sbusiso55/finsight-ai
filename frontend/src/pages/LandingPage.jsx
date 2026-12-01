@@ -1,18 +1,11 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from 'lenis';
 import Logo from '../components/Logo';
 import Reveal from '../components/Reveal';
-import { SplitTitle, Cursor, Magnetic, detectSupport } from '../components/fx/Fx';
-import { PrefToggles, usePrefs } from '../components/fx/Prefs';
+import { SplitTitle, Cursor, Magnetic } from '../components/fx/Fx';
+import { PrefToggles } from '../components/fx/Prefs';
 import './LandingPage.css';
 import './LandingCinematic.css';
-
-gsap.registerPlugin(ScrollTrigger);
-
-const CinematicScene = lazy(() => import('../components/cinematic/CinematicScene'));
 
 const SCENES = [
   { align: 'center', tag: 'Clearside Pay', title: 'Financial clarity, engineered.',
@@ -41,70 +34,106 @@ const SPECS = [
   ['R0', 'Free plan, forever'],
 ];
 
+/**
+ * One full-screen scene. Fades and slides in only while it is the one
+ * closest to the centre of the viewport, using IntersectionObserver
+ * (cheap, native, no scroll-tied JS math) instead of GSAP ScrollTrigger.
+ */
+const Scene = ({ scene, index, onEnter }) => {
+  const ref = useRef(null);
+  const [visible, setVisible] = useState(index === 0);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setVisible(entry.isIntersecting);
+        if (entry.isIntersecting) onEnter(index);
+      },
+      { threshold: 0.5 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [index, onEnter]);
+
+  return (
+    <div ref={ref} className={`cine-step ${scene.align} ${visible ? 'is-visible' : ''}`}>
+      <div className="cine-copy">
+        <span className="cine-tag">{scene.tag}</span>
+        <SplitTitle text={scene.title} />
+        {scene.text && <p>{scene.text}</p>}
+        {scene.points && (
+          <ul className="cine-points">
+            {scene.points.map((pt) => <li key={pt}>{pt}</li>)}
+          </ul>
+        )}
+        {scene.cta && (
+          <div className="cine-cta">
+            <Magnetic>
+              <button className="landing-btn-gold landing-btn-lg" onClick={() => window.__cs_navigate_signup?.()}>
+                Start 30 Days of Pro Free
+              </button>
+            </Magnetic>
+            <button className="landing-btn-outline landing-btn-lg" onClick={() => window.__cs_navigate_pricing?.()}>
+              See Pricing
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 const LandingPage = () => {
   const navigate = useNavigate();
-  const { theme } = usePrefs();
   const trackRef = useRef(null);
-  const progress = useRef(0);
   const barRef = useRef(null);
-  const [{ cinematic, lite }] = useState(detectSupport);
-  const [active, setActive] = useState(true);
-  const [ready, setReady] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
 
+  // Scenes render plain <button onClick> everywhere except the CTA scene's two
+  // buttons, which live inside a memoised list item — exposing navigate via a
+  // tiny global keeps that component free of a navigate prop just to satisfy two buttons.
   useEffect(() => {
-    if (!cinematic) { setReady(true); return undefined; }
-    const t = setTimeout(() => setReady(true), 8000);
-    return () => clearTimeout(t);
-  }, [cinematic]);
-
-  useEffect(() => {
-    if (!cinematic) return undefined;
-
-    const lenis = new Lenis({ duration: 1.2, smoothWheel: true });
-    lenis.on('scroll', ScrollTrigger.update);
-    const raf = (time) => lenis.raf(time * 1000);
-    gsap.ticker.add(raf);
-    gsap.ticker.lagSmoothing(0);
-
-    const ctx = gsap.context(() => {
-      ScrollTrigger.create({
-        trigger: trackRef.current, start: 'top top', end: 'bottom bottom',
-        onUpdate: (self) => {
-          progress.current = self.progress;
-          if (barRef.current) barRef.current.style.transform = `scaleX(${self.progress})`;
-        },
-      });
-      ScrollTrigger.create({
-        trigger: trackRef.current, start: 'top bottom', end: 'bottom top',
-        onToggle: (self) => setActive(self.isActive),
-      });
-      gsap.utils.toArray('.cine-step').forEach((step, i, all) => {
-        const copy = step.querySelector('.cine-copy');
-        const tl = gsap.timeline({
-          scrollTrigger: { trigger: step, start: 'top bottom', end: 'bottom top', scrub: true },
-        });
-        tl.fromTo(copy,
-          { autoAlpha: i === 0 ? 1 : 0, y: i === 0 ? 0 : 60 },
-          { autoAlpha: 1, y: 0, duration: 0.35, ease: 'none' })
-          .to({}, { duration: 0.3 });
-        if (i < all.length - 1) tl.to(copy, { autoAlpha: 0, y: -60, duration: 0.35, ease: 'none' });
-      });
-    }, trackRef);
-
+    window.__cs_navigate_signup = () => navigate('/signup');
+    window.__cs_navigate_pricing = () => navigate('/pricing');
     return () => {
-      ctx.revert();
-      gsap.ticker.remove(raf);
-      lenis.destroy();
+      delete window.__cs_navigate_signup;
+      delete window.__cs_navigate_pricing;
     };
-  }, [cinematic]);
+  }, [navigate]);
+
+  // A simple scroll-progress bar across the whole scene track, using a single
+  // passive scroll listener rather than a smooth-scroll library.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return undefined;
+
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const rect = track.getBoundingClientRect();
+      const total = rect.height - window.innerHeight;
+      const scrolled = Math.min(Math.max(-rect.top, 0), total);
+      const progress = total > 0 ? scrolled / total : 0;
+      if (barRef.current) barRef.current.style.transform = `scaleX(${progress})`;
+    };
+
+    const onScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    };
+
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   return (
     <div className="landing-container">
       <Cursor />
-      <div className={`cs-loader ${ready ? 'is-done' : ''}`} aria-hidden={ready}>
-        <Logo />
-        <div className="cs-loader-bar"><span /></div>
-      </div>
 
       <nav className="landing-nav cine-nav">
         <div onClick={() => navigate('/')} style={{ cursor: 'pointer' }}>
@@ -125,49 +154,12 @@ const LandingPage = () => {
         </div>
       </nav>
 
-      <section ref={trackRef} className={`cine-track ${cinematic ? '' : 'static'}`}>
-        {cinematic && (
-          <div className="cine-canvas">
-            <Suspense fallback={null}>
-              <CinematicScene
-                progress={progress}
-                active={active}
-                lite={lite}
-                theme={theme}
-                onReady={() => setReady(true)}
-              />
-            </Suspense>
-          </div>
-        )}
-
-        {SCENES.map((s) => (
-          <div key={s.title} className={`cine-step ${s.align}`}>
-            <div className="cine-copy">
-              <span className="cine-tag">{s.tag}</span>
-              <SplitTitle text={s.title} />
-              {s.text && <p>{s.text}</p>}
-              {s.points && (
-                <ul className="cine-points">
-                  {s.points.map((pt) => <li key={pt}>{pt}</li>)}
-                </ul>
-              )}
-              {s.cta && (
-                <div className="cine-cta">
-                  <Magnetic>
-                    <button className="landing-btn-gold landing-btn-lg" onClick={() => navigate('/signup')}>
-                      Start 30 Days of Pro Free
-                    </button>
-                  </Magnetic>
-                  <button className="landing-btn-outline landing-btn-lg" onClick={() => navigate('/pricing')}>
-                    See Pricing
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+      <section ref={trackRef} className="cine-track static">
+        {SCENES.map((s, i) => (
+          <Scene key={s.title} scene={s} index={i} onEnter={setActiveIndex} />
         ))}
-        {cinematic && <div className="cine-progress" ref={barRef} />}
-        {cinematic && <div className="cine-scroll-hint">Scroll</div>}
+        <div className="cine-progress" ref={barRef} />
+        {activeIndex < SCENES.length - 1 && <div className="cine-scroll-hint">Scroll</div>}
       </section>
 
       <div className="landing-after cs-studio">

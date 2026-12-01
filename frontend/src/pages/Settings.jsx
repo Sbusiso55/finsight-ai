@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import api from '../api/axiosConfig';
+import { passkeysSupported, registerPasskey, listPasskeys, deletePasskey } from '../api/passkeys';
 import './Settings.css';
 
 const PREFS_KEY = 'clearside.preferences';
@@ -34,9 +35,29 @@ const Settings = () => {
   const [editForm, setEditForm] = useState({ name: '', type: 'EXPENSE' });
   const [busyId, setBusyId] = useState(null);
 
+  // Security / passkeys
+  const [passkeys, setPasskeys] = useState([]);
+  const [passkeysLoading, setPasskeysLoading] = useState(true);
+  const [passkeyError, setPasskeyError] = useState('');
+  const [registering, setRegistering] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
+  const [passkeyNotice, setPasskeyNotice] = useState('');
+  const supportsPasskeys = passkeysSupported();
+
   const loadCategories = useCallback(async (bizId) => {
     const res = await api.get(`/api/categories/business/${bizId}`);
     setCategories(Array.isArray(res.data) ? res.data : []);
+  }, []);
+
+  const loadPasskeys = useCallback(async () => {
+    try {
+      const list = await listPasskeys();
+      setPasskeys(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setPasskeyError('Could not load your passkeys.');
+    } finally {
+      setPasskeysLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -65,11 +86,20 @@ const Settings = () => {
   }, [loadCategories]);
 
   useEffect(() => {
+    if (supportsPasskeys) loadPasskeys();
+    else setPasskeysLoading(false);
+  }, [supportsPasskeys, loadPasskeys]);
+
+  useEffect(() => {
     if (location.hash === '#categories' && !catLoading) {
       const el = document.getElementById('categories');
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, [location.hash, catLoading]);
+    if (location.hash === '#security' && !passkeysLoading) {
+      const el = document.getElementById('security');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash, catLoading, passkeysLoading]);
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -145,6 +175,39 @@ const Settings = () => {
     }
   };
 
+  const handleAddPasskey = async () => {
+    setPasskeyError('');
+    setPasskeyNotice('');
+    setRegistering(true);
+    try {
+      await registerPasskey();
+      setPasskeyNotice('Passkey added. You can now use it to sign in.');
+      await loadPasskeys();
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        setPasskeyError('Setup was cancelled.');
+      } else {
+        setPasskeyError(errorText(err, 'Could not set up fingerprint/face sign-in on this device.'));
+      }
+    } finally {
+      setRegistering(false);
+    }
+  };
+
+  const handleRemovePasskey = async (p) => {
+    if (!window.confirm(`Remove "${p.deviceName}"? You won't be able to sign in with it anymore.`)) return;
+    setPasskeyError('');
+    setRemovingId(p.id);
+    try {
+      await deletePasskey(p.id);
+      setPasskeys((prev) => prev.filter((x) => x.id !== p.id));
+    } catch (err) {
+      setPasskeyError(errorText(err, 'Could not remove this passkey.'));
+    } finally {
+      setRemovingId(null);
+    }
+  };
+
   const income = categories.filter((c) => c.type === 'INCOME');
   const expense = categories.filter((c) => c.type !== 'INCOME');
 
@@ -193,6 +256,20 @@ const Settings = () => {
   );
 
   const renderRow = (c) => (editingId === c.id ? renderEditRow(c) : renderViewRow(c));
+
+  const renderPasskeyRow = (p) => (
+    <li key={p.id} className="cat-row">
+      <span className="cat-name">
+        {p.deviceName}
+        <span className="pk-added">Added {new Date(p.createdAt).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+      </span>
+      <div className="cat-actions">
+        <button type="button" className="cat-btn cat-btn-danger" onClick={() => handleRemovePasskey(p)} disabled={removingId === p.id}>
+          {removingId === p.id ? '...' : 'Remove'}
+        </button>
+      </div>
+    </li>
+  );
 
   return (
     <div className="settings-layout">
@@ -243,7 +320,38 @@ const Settings = () => {
           </button>
         </form>
 
-        <section id="categories" className="settings-card" style={{ animationDelay: '140ms' }}>
+        <section id="security" className="settings-card" style={{ animationDelay: '100ms' }}>
+          <h2>Security</h2>
+          <p className="settings-hint">
+            Sign in faster with your fingerprint, face, or Windows Hello, instead of typing your password. This is optional, and your password keeps working either way.
+          </p>
+
+          {!supportsPasskeys ? (
+            <p className="settings-hint">This device or browser doesn&apos;t support fingerprint/face sign-in.</p>
+          ) : passkeysLoading ? (
+            <div className="cat-skeleton">
+              <span />
+              <span />
+            </div>
+          ) : (
+            <>
+              <button type="button" className="cat-btn cat-btn-primary" onClick={handleAddPasskey} disabled={registering} style={{ alignSelf: 'flex-start' }}>
+                {registering ? 'Follow the prompt on your device...' : '+ Set up fingerprint / face sign-in'}
+              </button>
+
+              {passkeyNotice && <p className="settings-success" style={{ marginBottom: 0 }}>{passkeyNotice}</p>}
+              {passkeyError && <p className="settings-error">{passkeyError}</p>}
+
+              {passkeys.length > 0 ? (
+                <ul className="cat-list">{passkeys.map(renderPasskeyRow)}</ul>
+              ) : (
+                <p className="settings-hint">No devices set up yet.</p>
+              )}
+            </>
+          )}
+        </section>
+
+        <section id="categories" className="settings-card" style={{ animationDelay: '160ms' }}>
           <h2>Categories</h2>
           <p className="settings-hint">Group your income and expenses so your reports make sense.</p>
 
