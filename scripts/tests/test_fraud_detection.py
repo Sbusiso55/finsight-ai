@@ -109,3 +109,18 @@ def test_two_fraud_reasons_produce_high_risk():
 
     assert len(suspicious_payment["reasons"]) >= 2
     assert suspicious_payment["riskLevel"] == "HIGH"
+
+
+def test_utc_timestamp_is_converted_to_johannesburg_time():
+    transaction = make_transaction(
+        "UTC-1",
+        created_at="2026-11-20T00:00:00Z",
+    )
+
+    result = detect_payment_fraud([transaction])
+
+    assert result["suspiciousCount"] == 1
+
+    suspicious_payment = result["suspiciousTransactions"][0]
+
+    assert "Payment made during unusual hours" in suspicious_payment["reasons"]

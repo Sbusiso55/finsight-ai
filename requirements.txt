@@ -1,9 +1,10 @@
 
-uvicorn
-python-dotenv
+uvicorn==0.54.0
+python-dotenv==1.2.4
 fastapi==0.151.0
 google-genai==2.31.0
 pydantic==2.14.1
 slowapi==0.1.10
 python-multipart==0.0.34
 tzdata==2026.6
+pytest==9.2.0

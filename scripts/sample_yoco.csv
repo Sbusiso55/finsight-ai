@@ -1,0 +1,3 @@
+transaction_id,amount,status,payment_method,created_at
+TX001,150.00,SUCCESS,CARD,2026-11-20 10:00:00
+TX002,250.50,COMPLETED,TAP,2026-11-20 10:05:00
