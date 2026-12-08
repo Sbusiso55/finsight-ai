@@ -1,5 +1,8 @@
-
 package com.finsight.controller;
+
+import com.finsight.security.BusinessAccess;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.userdetails.UserDetails;
 
 import com.finsight.service.RevenueService;
 import com.finsight.repository.TransactionRepository;
@@ -15,9 +18,12 @@ import java.util.List;
 public class RevenueController {
 
     private final RevenueService revenueService;
+    private final BusinessAccess businessAccess;
 
-    public RevenueController(RevenueService revenueService) {
+    public RevenueController(RevenueService revenueService,
+                             BusinessAccess businessAccess) {
         this.revenueService = revenueService;
+        this.businessAccess = businessAccess;
     }
 
     @GetMapping("/total")
@@ -26,7 +32,10 @@ public class RevenueController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate to) {
+            LocalDate to,
+            @AuthenticationPrincipal UserDetails user) {
+
+        businessAccess.requireOwned(businessId, user.getUsername());
 
         return revenueService.calculateTotalRevenue(businessId, from, to);
     }
@@ -37,7 +46,10 @@ public class RevenueController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate to) {
+            LocalDate to,
+            @AuthenticationPrincipal UserDetails user) {
+
+        businessAccess.requireOwned(businessId, user.getUsername());
 
         return revenueService.calculateRevenueByCategory(businessId, from, to);
     }
@@ -52,7 +64,10 @@ public class RevenueController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate previousFrom,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate previousTo) {
+            LocalDate previousTo,
+            @AuthenticationPrincipal UserDetails user) {
+
+        businessAccess.requireOwned(businessId, user.getUsername());
 
         return revenueService.calculateRevenueGrowthRate(
                 businessId, currentFrom, currentTo, previousFrom, previousTo);
@@ -64,7 +79,10 @@ public class RevenueController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate to) {
+            LocalDate to,
+            @AuthenticationPrincipal UserDetails user) {
+
+        businessAccess.requireOwned(businessId, user.getUsername());
 
         return revenueService.calculateGrossProfitMargin(businessId, from, to);
     }
@@ -75,7 +93,10 @@ public class RevenueController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
             LocalDate from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate to) {
+            LocalDate to,
+            @AuthenticationPrincipal UserDetails user) {
+
+        businessAccess.requireOwned(businessId, user.getUsername());
 
         return revenueService.calculateNetProfitMargin(businessId, from, to);
     }
