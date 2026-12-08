@@ -1,4 +1,3 @@
-
 package com.finsight.controller;
 
 import com.finsight.exceptions.GlobalExceptionHandler;
@@ -39,7 +38,7 @@ class AuthControllerTest {
     }
 
     @Test
-    void signupShouldReturnCreatedWhenSuccessful() throws Exception {
+    void signupShouldReturnCreatedWithTokenWhenSuccessful() throws Exception {
 
         User user = new User();
         user.setEmail("aruk@example.com");
@@ -50,6 +49,11 @@ class AuthControllerTest {
                 "0712345678",
                 "password123"
         )).thenReturn(user);
+
+        // Signup now signs the new user in straight away, so the frontend
+        // can offer the optional passkey setup without a second login.
+        when(authService.login("aruk@example.com", "password123"))
+                .thenReturn("mock-jwt-token");
 
         mockMvc.perform(post("/auth/signup")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -62,9 +66,7 @@ class AuthControllerTest {
                                 }
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(content().string(
-                        "Account created successfully for aruk@example.com"
-                ));
+                .andExpect(jsonPath("$.token").value("mock-jwt-token"));
 
         verify(authService).signup(
                 "Aruk Ayuk",
@@ -72,6 +74,7 @@ class AuthControllerTest {
                 "0712345678",
                 "password123"
         );
+        verify(authService).login("aruk@example.com", "password123");
     }
 
     @Test
@@ -96,6 +99,9 @@ class AuthControllerTest {
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string("Email is already registered"));
+
+        // A failed signup must never log anyone in.
+        verify(authService, never()).login(anyString(), anyString());
     }
 
     @Test

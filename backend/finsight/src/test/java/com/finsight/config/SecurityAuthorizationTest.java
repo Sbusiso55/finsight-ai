@@ -48,9 +48,25 @@ class SecurityAuthorizationTest {
 
     @Test
     void shouldAllowPublicEndpointWithoutAuthentication() throws Exception {
-        mockMvc.perform(get("/auth/test"))
+        // /auth/login is on SecurityConfig's public list. The whole of /auth/**
+        // is no longer public, because passkey list/remove now need a login.
+        mockMvc.perform(get("/auth/login"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("Public endpoint"));
+    }
+
+    @Test
+    void shouldAllowPublicPasskeyLoginWithoutAuthentication() throws Exception {
+        mockMvc.perform(get("/auth/passkey/login/start"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("Public passkey login"));
+    }
+
+    @Test
+    void shouldRejectUnauthenticatedRequestToPasskeyList() throws Exception {
+        // Listing a user's passkeys is under /auth/ but must still require login.
+        mockMvc.perform(get("/auth/passkey"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -79,9 +95,19 @@ class SecurityAuthorizationTest {
     @RestController
     public static class TestController {
 
-        @GetMapping("/auth/test")
+        @GetMapping("/auth/login")
         public String publicEndpoint() {
             return "Public endpoint";
+        }
+
+        @GetMapping("/auth/passkey/login/start")
+        public String publicPasskeyLogin() {
+            return "Public passkey login";
+        }
+
+        @GetMapping("/auth/passkey")
+        public String passkeyList() {
+            return "Passkey list";
         }
 
         @GetMapping("/api/test")
@@ -118,7 +144,7 @@ class SecurityAuthorizationTest {
     void shouldRejectRequestWithInvalidJwtToken() throws Exception {
 
         mockMvc.perform(get("/api/test")
-                        .header("Authorization", "Bearer invalid-token"))
+                        .header("Authorization", "Bearer invalid.jwt.token"))
                 .andExpect(status().isUnauthorized());
     }
 
