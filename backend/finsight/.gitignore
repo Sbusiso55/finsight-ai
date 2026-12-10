@@ -15,6 +15,7 @@ target/
 
 ### IntelliJ IDEA ###
 .idea
+.idea/
 *.iws
 *.iml
 *.ipr
@@ -32,4 +33,13 @@ build/
 ### VS Code ###
 .vscode/
 
-.idea/
+### Python ###
+__pycache__/
+*.py[cod]
+.pytest_cache/
+api_errors.log
+
+### Secrets (never commit these) ###
+.env
+.env.*
+!.env.example
