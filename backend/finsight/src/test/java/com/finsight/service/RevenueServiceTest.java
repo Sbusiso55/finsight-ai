@@ -1,8 +1,6 @@
-package com.finsight.services;
+package com.finsight.service;
 
 import com.finsight.repository.TransactionRepository;
-import com.finsight.service.RevenueService;
-import com.finsight.service.TransactionService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

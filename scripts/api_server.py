@@ -4,6 +4,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from slowapi.util import get_remote_address
 from typing import Optional
 import logging
+import os
 import time
 
 from fastapi import (
@@ -32,15 +33,34 @@ from scripts.openai_integration import (
 from scripts.fraud_detection import detect_payment_fraud
 from scripts.stock_forecasting import calculate_stock_forecast
 from scripts.pos_import import import_pos_csv
+
+# API docs are on by default for local work. In production set ENABLE_API_DOCS=false.
+ENABLE_API_DOCS = os.getenv("ENABLE_API_DOCS", "true").lower() == "true"
+
 app = FastAPI(
     title="FinSight AI API",
     description="API for financial analysis, forecasting, and AI-powered financial insights.",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if ENABLE_API_DOCS else None,
+    redoc_url="/redoc" if ENABLE_API_DOCS else None,
+    openapi_url="/openapi.json" if ENABLE_API_DOCS else None,
 )
+
+
+def rate_limit_key(request: Request) -> str:
+    """
+    Every request reaches this service through the Java backend, so they all share
+    one IP address. When the backend sends an X-Business-Id header, limits apply per
+    business instead of to everyone at once. Without the header, limits apply per IP.
+    """
+    business_id = request.headers.get("X-Business-Id")
+    if business_id and business_id.isdigit():
+        return f"business:{business_id}"
+    return get_remote_address(request)
+
+
 # Rate Limiting Configuration
-limiter = Limiter(key_func=get_remote_address)
+limiter = Limiter(key_func=rate_limit_key)
 
 app.state.limiter = limiter
 app.add_exception_handler(
@@ -48,6 +68,7 @@ app.add_exception_handler(
     _rate_limit_exceeded_handler,
 )
 app.add_middleware(SlowAPIMiddleware)
+
 # Server statistics
 START_TIME = time.time()
 total_requests = 0
@@ -91,9 +112,6 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     )
 
 
-
-
-
 # Request Validation Error Handler
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
@@ -110,6 +128,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             custom_encoder={ValueError: str},
         ),
     )
+
 
 # Financial Analysis Request
 class FinancialAnalysisRequest(BaseModel):
@@ -229,7 +248,6 @@ class StockForecastRequest(BaseModel):
     supplierLeadTimeDays: int = Field(default=0, ge=0)
 
 
-
 # Forecast Endpoint
 @app.post(
     "/api/forecast",
@@ -237,7 +255,7 @@ class StockForecastRequest(BaseModel):
     description=(
         "Uses at least three months of historical financial values "
         "to predict next month's value and calculate an estimated range. "
-        "Limited to 10 requests per minute per IP address."
+        "Limited to 10 requests per minute."
     ),
     response_description="Predicted value and estimated forecast range.",
     responses={
@@ -247,6 +265,7 @@ class StockForecastRequest(BaseModel):
         500: {"description": "An internal error occurred while generating the forecast."},
     },
 )
+@limiter.limit("10/minute")
 def forecast(request: Request, data: ForecastRequest):
     try:
         forecast_value = forecast_next_month(
@@ -269,8 +288,10 @@ def forecast(request: Request, data: ForecastRequest):
         )
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="An error occurred while generating the forecast.",
         )
+
+
 # Financial Analysis Endpoint
 @app.post(
     "/api/financial-analysis",
@@ -278,7 +299,7 @@ def forecast(request: Request, data: ForecastRequest):
     description=(
         "Calculates profit by subtracting expenses from income "
         "and returns the number of transactions provided. "
-        "Limited to 20 requests per minute per IP address."
+        "Limited to 20 requests per minute."
     ),
     response_description="Income, expenses, calculated profit and transaction count.",
     responses={
@@ -307,7 +328,7 @@ def financial_analysis(request: Request, data: FinancialAnalysisRequest):
         "Generates an AI-powered financial summary using revenue "
         "transactions, expense breakdowns, previous revenue, "
         "and fixed and variable expenses. "
-        "Limited to 10 requests per minute per IP address."
+        "Limited to 10 requests per minute."
     ),
     response_description="Financial summary and insights generated from the supplied data.",
     responses={
@@ -317,6 +338,7 @@ def financial_analysis(request: Request, data: FinancialAnalysisRequest):
         500: {"description": "An internal error occurred while generating the summary."},
     },
 )
+@limiter.limit("10/minute")
 def financial_summary(request: Request, data: FinancialSummaryRequest):
     try:
         revenue_transactions = [
@@ -339,7 +361,7 @@ def financial_summary(request: Request, data: FinancialSummaryRequest):
         )
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="An error occurred while generating the summary.",
         )
 
 
@@ -350,7 +372,7 @@ def financial_summary(request: Request, data: FinancialSummaryRequest):
     description=(
         "Accepts a financial question and relevant financial data, "
         "then returns an AI-generated answer. "
-        "Limited to 5 requests per minute per IP address."
+        "Limited to 5 requests per minute."
     ),
     response_description="AI-generated answer to the financial question.",
     responses={
@@ -361,6 +383,7 @@ def financial_summary(request: Request, data: FinancialSummaryRequest):
         500: {"description": "An internal error occurred while generating the answer."},
     },
 )
+@limiter.limit("5/minute")
 def ask_ai(request: Request, data: AskAIRequest):
     try:
         answer = ask_financial_question(
@@ -387,8 +410,9 @@ def ask_ai(request: Request, data: AskAIRequest):
         )
         raise HTTPException(
             status_code=500,
-            detail=str(error),
+            detail="An error occurred while generating the answer.",
         )
+
 
 # Fraud Detection Endpoint
 @app.post(
@@ -396,17 +420,19 @@ def ask_ai(request: Request, data: AskAIRequest):
     summary="Detect suspicious payment activity",
     description=(
         "Analyses POS transactions for unusually large payments, "
-        "rapid payment bursts and unusual payment hours."
+        "rapid payment bursts and unusual payment hours. "
+        "Limited to 20 requests per minute."
     ),
     response_description="Suspicious transactions and risk indicators.",
     responses={
         200: {"description": "Fraud analysis completed successfully."},
         400: {"description": "Invalid transaction data."},
         422: {"description": "Invalid request fields."},
-        429: {"description": "Rate limit exceeded."},
+        429: {"description": "Rate limit exceeded. Maximum 20 requests per minute."},
         500: {"description": "An internal error occurred."},
     }
 )
+@limiter.limit("20/minute")
 def fraud_detection(request: Request, data: FraudDetectionRequest):
     try:
         transactions = [
@@ -435,23 +461,26 @@ def fraud_detection(request: Request, data: FraudDetectionRequest):
             detail="An error occurred during fraud detection.",
         )
 
+
 # Stock Forecasting Endpoint
 @app.post(
     "/api/stock-forecast",
     summary="Forecast stock levels and reorder dates",
     description=(
         "Predicts when a product may run out of stock and "
-        "recommends when the owner should reorder."
+        "recommends when the owner should reorder. "
+        "Limited to 20 requests per minute."
     ),
     response_description="Stock forecast and reorder recommendation.",
     responses={
         200: {"description": "Stock forecast generated successfully."},
         400: {"description": "Invalid stock data."},
         422: {"description": "Invalid request fields."},
-        429: {"description": "Rate limit exceeded."},
+        429: {"description": "Rate limit exceeded. Maximum 20 requests per minute."},
         500: {"description": "An internal error occurred."},
     },
 )
+@limiter.limit("20/minute")
 def stock_forecast(request: Request, data: StockForecastRequest):
     try:
         product = data.product.model_dump()
@@ -486,22 +515,25 @@ def stock_forecast(request: Request, data: StockForecastRequest):
             detail="An error occurred during stock forecasting.",
         )
 
+
 # POS CSV Import Endpoint
 @app.post(
     "/api/pos/import-csv",
     summary="Import POS transactions from CSV",
     description=(
         "Reads and validates transaction exports from "
-        "Yoco, SnapScan and Zapper."
+        "Yoco, SnapScan and Zapper. "
+        "Limited to 5 uploads per minute."
     ),
     responses={
         200: {"description": "CSV processed successfully."},
         400: {"description": "Invalid CSV file or data."},
         422: {"description": "Invalid request fields."},
-        429: {"description": "Rate limit exceeded."},
+        429: {"description": "Rate limit exceeded. Maximum 5 uploads per minute."},
         500: {"description": "An internal error occurred."},
     },
 )
+@limiter.limit("5/minute")
 async def import_pos_transactions(
     request: Request,
     provider: str = Form(...),
